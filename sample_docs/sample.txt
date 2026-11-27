@@ -1,0 +1,14 @@
+Agentic RAG Pipeline – Technical Notes
+
+This project implements a fully grounded question-answering system.
+Documents are uploaded through a web UI or API, chunked with overlap,
+and stored in ChromaDB with per-chunk metadata (chunk_id, source, page).
+
+The Q&A endpoint returns structured JSON including the answer, an
+abstention flag, verified citations matching retrieved chunk IDs,
+the full list of retrieved passages, and response latency in milliseconds.
+
+An evaluation endpoint benchmarks different retrieval configurations
+(varying chunk size and top-k) on a dataset of answerable and
+unanswerable questions, reporting Recall@3, Citation Validity,
+Abstention Accuracy, and Average Latency.

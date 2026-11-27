@@ -1,50 +1,110 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Agentic RAG Pipeline</title>
-    <link rel="stylesheet" href="style.css">
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Agentic RAG Pipeline</title>
+  <link rel="stylesheet" href="style.css">
 </head>
 <body>
-    <div class="container">
-        <header>
-            <h1>Agentic RAG Pipeline</h1>
-            <p>Intelligent document retrieval with routing logic.</p>
-        </header>
+  <div class="container">
+    <header>
+      <h1>Agentic RAG Pipeline</h1>
+      <p class="subtitle">Grounded Q&amp;A with verified citations, explicit abstention &amp; retrieval evaluation</p>
+    </header>
 
-        <section class="upload-section">
-            <h2>Upload Documents</h2>
-            <div class="upload-box">
-                <input type="file" id="fileInput" accept=".pdf">
-                <button id="uploadBtn">Upload & Ingest</button>
-            </div>
-            <div id="uploadStatus"></div>
-        </section>
+    <!-- Tabs -->
+    <nav class="tabs" role="tablist">
+      <button class="tab active" data-tab="upload" role="tab" aria-selected="true">📄 Upload &amp; Chunks</button>
+      <button class="tab" data-tab="qa" role="tab" aria-selected="false">💬 Grounded Q&amp;A</button>
+      <button class="tab" data-tab="eval" role="tab" aria-selected="false">📊 Evaluation</button>
+    </nav>
 
-        <section class="query-section">
-            <h2>Query the Agent</h2>
-            <div class="query-box">
-                <input type="text" id="queryInput" placeholder="Ask a question about your documents...">
-                <button id="queryBtn">Ask Agent</button>
-            </div>
-        </section>
+    <!-- ============================================================ -->
+    <!-- TAB 1: Document Upload & Chunk Details -->
+    <!-- ============================================================ -->
+    <section id="tab-upload" class="tab-content active">
+      <h2>Upload Documents</h2>
+      <p class="hint">Supported formats: <code>.pdf</code>, <code>.md</code>, <code>.txt</code></p>
+      <div class="upload-box">
+        <input type="file" id="fileInput" accept=".pdf,.md,.txt">
+        <button id="uploadBtn">Upload &amp; Ingest</button>
+      </div>
+      <div id="uploadStatus" class="status-msg"></div>
 
-        <section class="response-section">
-            <div id="loading" class="hidden">Thinking...</div>
-            <div id="responseContainer" class="hidden">
-                <div class="route-tag" id="routeDisplay"></div>
-                <div class="answer-box">
-                    <h3>Response:</h3>
-                    <p id="answerText"></p>
-                </div>
-                <div class="sources-box" id="sourcesBox">
-                    <h3>Sources:</h3>
-                    <ul id="sourcesList"></ul>
-                </div>
-            </div>
-        </section>
-    </div>
-    <script src="app.js"></script>
+      <div class="section-header">
+        <h2>Uploaded Files</h2>
+        <button id="refreshFilesBtn" class="btn-sm btn-secondary">Refresh</button>
+      </div>
+      <ul id="fileList" class="file-list"></ul>
+
+      <div class="section-header">
+        <h2>Chunk Details</h2>
+        <div class="controls-inline">
+          <select id="chunkSourceFilter" aria-label="Filter chunks by file">
+            <option value="">All files</option>
+          </select>
+          <button id="refreshChunksBtn" class="btn-sm btn-secondary">Refresh</button>
+        </div>
+      </div>
+      <div id="chunkTable"></div>
+    </section>
+
+    <!-- ============================================================ -->
+    <!-- TAB 2: Grounded Q&A with Citations & Abstention -->
+    <!-- ============================================================ -->
+    <section id="tab-qa" class="tab-content">
+      <h2>Grounded Q&amp;A</h2>
+      <p class="hint">Answers are strictly grounded in uploaded documents and abstain when evidence is insufficient.</p>
+      <div class="query-box">
+        <input type="text" id="queryInput" placeholder="Ask a question about your uploaded documents…">
+        <button id="queryBtn">Ask</button>
+      </div>
+      <div id="qaError" class="status-msg error hidden"></div>
+
+      <div id="qaLoading" class="hidden spinner">Retrieving passages &amp; generating grounded answer…</div>
+      <div id="qaResult" class="hidden">
+        <div class="answer-card" id="answerCard">
+          <span class="badge" id="abstainBadge"></span>
+          <h3>Answer</h3>
+          <p id="answerText"></p>
+          <div id="latencyDisplay" class="latency"></div>
+        </div>
+
+        <div id="citationsBox">
+          <h3>Verified Citations</h3>
+          <ul id="citationsList"></ul>
+        </div>
+
+        <details id="passagesBox">
+          <summary>Retrieved Passages (<span id="passageCount"></span>)</summary>
+          <div id="passagesList"></div>
+        </details>
+      </div>
+    </section>
+
+    <!-- ============================================================ -->
+    <!-- TAB 3: Evaluation Comparison + Question-Level Inspection -->
+    <!-- ============================================================ -->
+    <section id="tab-eval" class="tab-content">
+      <div class="section-header">
+        <div>
+          <h2>Evaluation Comparison</h2>
+          <p class="hint">Benchmarks <strong>350-char chunks</strong> vs <strong>900-char chunks</strong> (k=3) on <code>data/eval_dataset.json</code>.</p>
+        </div>
+        <button id="runEvalBtn">Run Evaluation</button>
+      </div>
+      <div id="evalError" class="status-msg error hidden"></div>
+      <div id="evalLoading" class="hidden spinner">Running evaluation across both chunk configurations…</div>
+      <div id="evalResults" class="hidden">
+        <div id="evalCorpusInfo" class="hint"></div>
+        <div id="evalSummary" class="eval-grid"></div>
+        <h3>Question-Level Inspection</h3>
+        <div id="evalDetails"></div>
+      </div>
+    </section>
+  </div>
+
+  <script src="app.js"></script>
 </body>
 </html>

@@ -1,0 +1,58 @@
+[
+  {
+    "id": "q1",
+    "question": "Which embedding model and LLM provider does the pipeline methodology use?",
+    "answerable": true,
+    "expected_source": "sample.md",
+    "expected_keywords": ["all-MiniLM-L6-v2", "ChatGoogleGenerativeAI"],
+    "expected_chunk_ids": []
+  },
+  {
+    "id": "q2",
+    "question": "What four key components make up the agentic RAG pipeline?",
+    "answerable": true,
+    "expected_source": "sample.md",
+    "expected_keywords": ["Document Ingestion", "Retriever", "Grounded Generator", "Evaluation"],
+    "expected_chunk_ids": []
+  },
+  {
+    "id": "q3",
+    "question": "What metadata fields are stored per chunk in ChromaDB?",
+    "answerable": true,
+    "expected_source": "sample.txt",
+    "expected_keywords": ["chunk_id", "source", "page"],
+    "expected_chunk_ids": []
+  },
+  {
+    "id": "q4",
+    "question": "What fields are included in the Q&A endpoint's structured JSON response?",
+    "answerable": true,
+    "expected_source": "sample.txt",
+    "expected_keywords": ["answer", "abstained", "retrieved_passages", "latency"],
+    "expected_chunk_ids": []
+  },
+  {
+    "id": "q5",
+    "question": "What is the capital of the lost city of Atlantis according to the documents?",
+    "answerable": false,
+    "expected_source": null,
+    "expected_keywords": [],
+    "expected_chunk_ids": []
+  },
+  {
+    "id": "q6",
+    "question": "What recipe for chocolate cake is mentioned in the uploaded files?",
+    "answerable": false,
+    "expected_source": null,
+    "expected_keywords": [],
+    "expected_chunk_ids": []
+  },
+  {
+    "id": "q7",
+    "question": "What is the 2030 stock price prediction reported in the documents?",
+    "answerable": false,
+    "expected_source": null,
+    "expected_keywords": [],
+    "expected_chunk_ids": []
+  }
+]

@@ -1,20 +1,63 @@
+"""
+FastAPI application – Agentic RAG Pipeline
+
+Endpoints:
+  POST   /upload            – upload .pdf/.md/.txt and ingest
+  GET    /files             – list ingested files with chunk counts
+  DELETE /files/{filename}  – delete an ingested file and its chunks
+  GET    /chunks            – list stored chunks with metadata (?source=...)
+  POST   /query             – grounded Q&A
+  POST   /evaluate          – run evaluation benchmark
+  /                         – serves frontend/index.html (static mount)
+"""
+
+from contextlib import asynccontextmanager
 import os
-from fastapi import FastAPI, UploadFile, File, HTTPException
-from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel
 import shutil
-from backend.core.ingestion import ingest_documents, DOCS_DIR
+from typing import Optional
+
+from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi.concurrency import run_in_threadpool
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel
+
 from backend.core.agent import AgenticRAG
-from dotenv import load_dotenv
+from backend.core.evaluation import run_evaluation
+from backend.core.ingestion import (
+    ALLOWED_EXTENSIONS,
+    DOCS_DIR,
+    _get_embeddings,
+    delete_document,
+    ingest_file,
+    list_chunks,
+)
 
-load_dotenv()
+# Global agent – lazily initialized on startup or first request
+agent: AgenticRAG | None = None
 
-app = FastAPI()
 
-# Global Agent
-agent = None
+def _get_or_init_agent() -> AgenticRAG:
+    global agent
+    if agent is None:
+        agent = AgenticRAG()
+    return agent
 
-# Enable CORS for frontend
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    global agent
+    try:
+        await run_in_threadpool(_get_embeddings)
+        agent = AgenticRAG()
+        print("✓ Embeddings and AgenticRAG initialised")
+    except Exception as e:
+        print(f"⚠ AgenticRAG init deferred: {e}")
+    yield
+
+
+app = FastAPI(title="Agentic RAG Pipeline", lifespan=lifespan)
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -22,50 +65,105 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-@app.on_event("startup")
-async def startup_event():
-    global agent
-    print("Initializing AgenticRAG... This may take a moment.")
-    try:
-        agent = AgenticRAG()
-        print("AgenticRAG initialized successfully.")
-    except Exception as e:
-        print(f"Error initializing AgenticRAG: {e}")
 
 class QueryRequest(BaseModel):
     query: str
 
-@app.get("/")
-def read_root():
-    return {"status": "Agentic RAG Backend is running"}
 
 @app.post("/upload")
 async def upload_document(file: UploadFile = File(...)):
-    """Upload a PDF document to the data directory and trigger ingestion."""
-    if not file.filename.endswith(".pdf"):
-        raise HTTPException(status_code=400, detail="Only PDF files are supported.")
-    
-    file_path = os.path.join(DOCS_DIR, file.filename)
-    with open(file_path, "wb") as buffer:
-        shutil.copyfileobj(file.file, buffer)
-    
-    # Trigger ingestion (this is synchronous for simplicity, consider background tasks for large files)
-    ingest_documents()
-    
-    return {"filename": file.filename, "status": "Uploaded and Ingested successfully"}
+    safe_name = os.path.basename(file.filename or "")
+    ext = os.path.splitext(safe_name)[1].lower()
+    if not safe_name or ext not in ALLOWED_EXTENSIONS:
+        raise HTTPException(400, "Unsupported file type. Upload .pdf, .md, or .txt.")
+
+    os.makedirs(DOCS_DIR, exist_ok=True)
+    filepath = os.path.join(DOCS_DIR, safe_name)
+    existed_before = os.path.isfile(filepath)
+
+    with open(filepath, "wb") as buf:
+        shutil.copyfileobj(file.file, buf)
+
+    try:
+        chunks = await run_in_threadpool(ingest_file, filepath)
+    except Exception as exc:
+        if not existed_before and os.path.isfile(filepath):
+            os.remove(filepath)
+        raise HTTPException(400, f"Failed to ingest '{safe_name}': {exc}")
+
+    if not chunks:
+        if not existed_before and os.path.isfile(filepath):
+            os.remove(filepath)
+        raise HTTPException(
+            400, f"No extractable text found in '{safe_name}'."
+        )
+
+    return {
+        "filename": safe_name,
+        "status": "uploaded_and_ingested",
+        "chunks_created": len(chunks),
+        "chunks": chunks,
+    }
+
+
+@app.get("/files")
+def list_files():
+    if not os.path.isdir(DOCS_DIR):
+        return {"files": [], "file_details": []}
+    files = sorted(
+        f
+        for f in os.listdir(DOCS_DIR)
+        if os.path.splitext(f)[1].lower() in ALLOWED_EXTENSIONS
+    )
+    chunks = list_chunks()
+    counts: dict[str, int] = {}
+    for c in chunks:
+        src = c.get("source", "")
+        counts[src] = counts.get(src, 0) + 1
+
+    return {
+        "files": files,
+        "file_details": [{"filename": f, "chunks": counts.get(f, 0)} for f in files],
+    }
+
+
+@app.delete("/files/{filename}")
+def remove_file(filename: str):
+    if not delete_document(filename):
+        raise HTTPException(404, f"Document '{filename}' not found.")
+    return {"filename": os.path.basename(filename), "status": "deleted"}
+
+
+@app.get("/chunks")
+def get_chunks(source: Optional[str] = None):
+    return {"chunks": list_chunks(source=source)}
+
 
 @app.post("/query")
-async def query_agent(request: QueryRequest):
-    """Query the agentic RAG pipeline."""
-    if not agent:
-        raise HTTPException(status_code=500, detail="Agent not initialized. Check API keys.")
-    
+async def query(req: QueryRequest):
+    if not req.query.strip():
+        raise HTTPException(400, "Query must not be empty.")
     try:
-        response = agent.run(request.query)
-        return response
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        active_agent = _get_or_init_agent()
+    except Exception as exc:
+        raise HTTPException(503, f"Agent not ready – {exc}")
+    return await run_in_threadpool(active_agent.run, req.query)
 
-if __name__ == "__main__":
-    import uvicorn
-    uvicorn.run(app, host="0.0.0.0", port=8000)
+
+@app.post("/evaluate")
+async def evaluate():
+    try:
+        active_agent = _get_or_init_agent()
+    except Exception as exc:
+        raise HTTPException(503, f"Agent not ready – {exc}")
+
+    result = await run_in_threadpool(run_evaluation, active_agent.llm)
+    if "error" in result:
+        raise HTTPException(400, result["error"])
+    return result
+
+
+# ---- static mount (must be LAST) -----------------------------------------
+FRONTEND_DIR = os.path.join(os.path.dirname(__file__), "..", "frontend")
+if os.path.isdir(FRONTEND_DIR):
+    app.mount("/", StaticFiles(directory=FRONTEND_DIR, html=True), name="frontend")
